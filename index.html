@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pattaya Condominiums Explorer</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div id="app">
+
+  <!-- Header -->
+  <div class="header" style="position:relative">
+    <div>
+      <h1>🌊 Pattaya <span>Condominiums</span> Explorer</h1>
+      <p>คอนโดมิเนียมพัทยา · {{ condos.length }} โครงการ · พิกัด GPS จากแผนที่จริง</p>
+    </div>
+    <div class="header-badge">{{ condos.length }} Projects</div>
+    <div class="header-wave"></div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <div class="tab-btn" :class="{active:tab==='table'}" @click="tab='table'">📋 ตาราง</div>
+    <div class="tab-btn" :class="{active:tab==='map'}" @click="switchToMap">🗺️ แผนที่</div>
+    <div class="tab-btn" :class="{active:tab==='ai'}" @click="tab='ai'">🤖 AI Search</div>
+    <div class="tab-btn" :class="{active:tab==='admin'}" @click="tab='admin'" style="margin-left:auto;color:#F5C25A;">⚙️ Admin Panel</div>
+  </div>
+
+  <!-- Filters -->
+  <div v-if="tab==='table'||tab==='map'" class="filters-bar">
+    <div class="filter-group"><span class="filter-label">🔍</span><input class="filter-input search-wide" v-model="fSearch" placeholder="ค้นหาชื่อ / ดีเวลลอปเปอร์ / โซน..." /></div>
+    <div class="filter-group"><span class="filter-label">โซน</span><select class="filter-select" v-model="fZone"><option value="">ทั้งหมด</option><option v-for="z in allZones" :key="z">{{ z }}</option></select></div>
+    <div class="filter-group"><span class="filter-label">ประเภท</span><select class="filter-select" v-model="fType"><option value="">ทั้งหมด</option><option v-for="t in allTypes" :key="t">{{ t }}</option></select></div>
+    <div class="filter-group"><span class="filter-label">ราคา/ตร.ม.</span><input class="filter-input" type="number" v-model="fPriceMin" placeholder="ต่ำสุด" step="10000" /><span style="color:var(--text-light)">–</span><input class="filter-input" type="number" v-model="fPriceMax" placeholder="สูงสุด" step="10000" /></div>
+    <div class="filter-group"><span class="filter-label">ปีแล้วเสร็จ</span><input class="filter-input" type="number" v-model="fYearFrom" placeholder="จาก" style="width:75px" /><span style="color:var(--text-light)">–</span><input class="filter-input" type="number" v-model="fYearTo" placeholder="ถึง" style="width:75px" /></div>
+    <div class="filter-group"><span class="filter-label">Yield ≥</span><select class="filter-select" v-model="fYield"><option value="">ทั้งหมด</option><option value="5">5%+</option><option value="6">6%+</option><option value="7">7%+</option><option value="8">8%+</option></select></div>
+    <div class="filter-group"><span class="filter-label">สถานะ</span><select class="filter-select" v-model="fStatus"><option value="">ทั้งหมด</option><option value="done">สร้างเสร็จ (≤2025)</option><option value="build">กำลังสร้าง (>2025)</option></select></div>
+    <button class="btn-reset" @click="resetFilters">✕ รีเซ็ต</button>
+    <div class="result-count">{{ filteredCondos.length }} โครงการ</div>
+  </div>
+
+  <!-- TABLE VIEW -->
+  <div v-if="tab==='table'" class="table-container">
+    <table>
+      <thead><tr>
+        <th @click="sort('id')">#<span style="margin-left:4px;opacity:.5">{{ sortDir('id') }}</span></th>
+        <th @click="sort('name')" style="min-width:200px">ชื่อโครงการ<span style="margin-left:4px;opacity:.5">{{ sortDir('name') }}</span></th>
+        <th @click="sort('zone')">โซน<span style="margin-left:4px;opacity:.5">{{ sortDir('zone') }}</span></th>
+        <th @click="sort('developer')" style="min-width:160px">ดีเวลลอปเปอร์<span style="margin-left:4px;opacity:.5">{{ sortDir('developer') }}</span></th>
+        <th @click="sort('type')">ประเภท<span style="margin-left:4px;opacity:.5">{{ sortDir('type') }}</span></th>
+        <th @click="sort('total_units')" class="num">ยูนิต<span style="margin-left:4px;opacity:.5">{{ sortDir('total_units') }}</span></th>
+        <th @click="sort('price_min')" class="num" style="min-width:130px">ราคา/ตร.ม.<span style="margin-left:4px;opacity:.5">{{ sortDir('price_min') }}</span></th>
+        <th @click="sort('min_room')" class="num">ห้องเล็ก(ตร.ม.)<span style="margin-left:4px;opacity:.5">{{ sortDir('min_room') }}</span></th>
+        <th @click="sort('max_room')" class="num">ห้องใหญ่(ตร.ม.)<span style="margin-left:4px;opacity:.5">{{ sortDir('max_room') }}</span></th>
+        <th @click="sort('year_launch')" class="num">ปีเปิดตัว<span style="margin-left:4px;opacity:.5">{{ sortDir('year_launch') }}</span></th>
+        <th @click="sort('year_completion')" class="num">ปีแล้วเสร็จ<span style="margin-left:4px;opacity:.5">{{ sortDir('year_completion') }}</span></th>
+        <th class="num">Rental Yield</th>
+        <th v-for="col in customColumns" :key="col.key" @click="sort(col.key)">{{ col.label }}<span style="margin-left:4px;opacity:.5">{{ sortDir(col.key) }}</span></th>
+        <th style="min-width:90px;cursor:default">จัดการ</th>
+      </tr></thead>
+      <tbody>
+        <tr v-if="sortedCondos.length===0"><td :colspan="13+customColumns.length" class="empty-state">😕 ไม่พบโครงการ</td></tr>
+        <tr v-for="c in sortedCondos" :key="c.id">
+          <td style="text-align:center;font-weight:600;color:var(--teal)">{{ c.id }}</td>
+          <td class="name-cell"><div>{{ c.name }}</div><div style="font-size:11px;color:var(--text-light)">{{ c.name_th }}</div><div style="font-size:11px;color:var(--text-light);margin-top:1px">{{ c.location }}</div></td>
+          <td><span class="zone-badge" :style="zoneBadgeStyle(c.zone)">{{ c.zone }}</span></td>
+          <td style="font-size:12px">{{ c.developer }}</td>
+          <td style="font-size:12px;color:var(--text-light)">{{ c.type }}</td>
+          <td class="num">{{ c.total_units.toLocaleString() }}</td>
+          <td class="num" style="font-weight:600"><span class="price-tier-dot" :style="{background:priceColor(c.price_min)}"></span>{{ c.price_min.toLocaleString() }}–{{ c.price_max.toLocaleString() }}</td>
+          <td class="num">{{ c.min_room }}</td>
+          <td class="num">{{ c.max_room }}</td>
+          <td class="num" style="text-align:center">{{ c.year_launch }}</td>
+          <td class="num" style="text-align:center"><span :style="{color:c.year_completion>2025?'var(--warning)':'var(--success)',fontWeight:600}">{{ c.year_completion }}</span></td>
+          <td class="num" style="color:var(--success);font-weight:600">{{ c.rental_yield }}</td>
+          <td v-for="col in customColumns" :key="col.key" class="num">{{ c[col.key]||'–' }}</td>
+          <td><div style="display:flex;gap:5px"><button class="action-btn btn-edit" @click="openEdit(c)">✏️ แก้</button><button class="action-btn btn-del" @click="deleteProject(c.id)">🗑</button></div></td>
+        </tr>
+      </tbody>
+    </table>
+    <div style="display:flex;gap:16px;align-items:center;margin-top:14px;padding:10px 4px;flex-wrap:wrap">
+      <span style="font-size:11px;font-weight:700;color:var(--text-light);text-transform:uppercase;letter-spacing:.5px">ระดับราคา:</span>
+      <span v-for="t in priceTiers" :key="t.label" style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text-light)"><span :style="{background:t.color,width:'10px',height:'10px',borderRadius:'50%',display:'inline-block'}"></span>{{ t.label }}</span>
+      <span style="margin-left:auto;font-size:11px;color:var(--text-light)">* ราคาโดยประมาณ ณ ช่วงเปิดตัว</span>
+    </div>
+  </div>
+
+  <!-- MAP VIEW -->
+  <div v-if="tab==='map'" class="map-layout">
+    <div id="map"></div>
+    <div class="map-sidebar">
+      <div class="map-sidebar-header">🏖️ {{ filteredCondos.length }} โครงการในพัทยา</div>
+      <div class="legend-box">
+        <div class="legend-title">ระดับราคา (THB/ตร.ม.)</div>
+        <div class="legend-item" v-for="t in priceTiers" :key="t.label"><div class="legend-dot" :style="{background:t.color}"></div><span>{{ t.label }}</span></div>
+      </div>
+      <div v-for="c in filteredCondos" :key="c.id" class="map-card" :class="{highlighted:highlightedId===c.id}" @click="focusMapMarker(c)">
+        <div style="display:flex;gap:8px">
+          <div class="legend-dot" :style="{background:priceColor(c.price_min),marginTop:'4px',flexShrink:0}"></div>
+          <div>
+            <div class="map-card-name">{{ c.name }}</div>
+            <div class="map-card-name-th">{{ c.name_th }}</div>
+            <div class="map-card-info">{{ c.zone }} · {{ c.year_launch }}–{{ c.year_completion }}</div>
+            <div class="map-card-price" :style="{color:priceColor(c.price_min)}">฿{{ c.price_min.toLocaleString() }}–{{ c.price_max.toLocaleString() }}/ตร.ม.</div>
+            <div style="font-size:11px;color:var(--text-light);margin-top:2px">{{ c.min_room }}–{{ c.max_room }} ตร.ม. · {{ c.total_units }} ยูนิต · {{ c.rental_yield }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI SEARCH -->
+  <div v-if="tab==='ai'" class="ai-layout">
+    <div class="ai-card">
+      <h2>🤖 AI Semantic Search</h2>
+      <p class="subtitle">ค้นหาคอนโดพัทยาด้วยภาษาธรรมชาติ ทั้งไทยและอังกฤษ — ใช้ Claude API</p>
+      <div style="font-size:12px;color:var(--teal);background:#E8F8F5;border:1px solid #A8D8D0;border-radius:8px;padding:10px 14px;margin-bottom:14px;">✅ ใช้ <strong>Claude API</strong> โดยตรง</div>
+      <div class="ai-search-row">
+        <textarea class="ai-query-input" v-model="aiQuery" placeholder="เช่น: คอนโดหรูวองก้ามัทวิวทะเล หรือ affordable Jomtien good rental yield" @keydown.enter.ctrl="doAISearch"></textarea>
+        <button class="btn-ai-search" @click="doAISearch" :disabled="aiLoading||!aiQuery">{{ aiLoading?'⏳ กำลังค้น...':'🔍 ค้นหา' }}</button>
+      </div>
+      <div class="ai-hint">💡 ลอง: <span @click="tryHint('คอนโดหรูวองก้ามัทวิวทะเล')">หรู Wongamat</span> <span @click="tryHint('คอนโดลงทุน Jomtien yield สูง')">ลงทุน Jomtien</span> <span @click="tryHint('luxury branded condo sea view')">Luxury Branded</span> <span @click="tryHint('off-plan ราคาดี 2025 2026')">Off-plan</span></div>
+    </div>
+    <div v-if="aiError" class="error-box">⚠️ {{ aiError }}</div>
+    <div v-if="aiLoading" class="loading-spinner"><div class="spinner"></div><span>กำลังวิเคราะห์...</span></div>
+    <div v-if="!aiLoading&&aiResults.length>0">
+      <div style="margin-bottom:14px;font-size:13px;color:var(--text-light)">🎯 พบ <strong>{{ aiResults.length }}</strong> โครงการ</div>
+      <div v-for="(r,idx) in aiResults" :key="r.id" class="ai-result-card">
+        <div class="ai-rank" :class="'ai-rank-'+(idx+1)">{{ idx+1 }}</div>
+        <div class="ai-result-body">
+          <div class="ai-result-name">{{ r.name }}</div>
+          <div class="ai-result-name-th">{{ r.name_th }} · {{ r.zone }}</div>
+          <div class="ai-result-meta">
+            <div class="ai-meta-item">🏗 <strong>{{ r.developer }}</strong></div>
+            <div class="ai-meta-item">🏠 <strong>{{ r.type }}</strong></div>
+            <div class="ai-meta-item">📅 <strong>{{ r.year_launch }}–{{ r.year_completion }}</strong></div>
+            <div class="ai-meta-item">🏢 <strong>{{ r.total_units.toLocaleString() }}</strong> ยูนิต</div>
+          </div>
+          <div style="display:flex;gap:20px;margin-top:8px;flex-wrap:wrap">
+            <div><div style="font-size:10px;color:var(--text-light);text-transform:uppercase">ราคา/ตร.ม.</div><div style="font-size:15px;font-weight:700" :style="{color:priceColor(r.price_min)}">฿{{ r.price_min.toLocaleString() }}–{{ r.price_max.toLocaleString() }}</div></div>
+            <div><div style="font-size:10px;color:var(--text-light);text-transform:uppercase">ขนาดห้อง</div><div style="font-size:15px;font-weight:700;color:var(--teal-dark)">{{ r.min_room }}–{{ r.max_room }} ตร.ม.</div></div>
+            <div><div style="font-size:10px;color:var(--text-light);text-transform:uppercase">Rental Yield</div><div style="font-size:15px;font-weight:700;color:var(--success)">{{ r.rental_yield }}</div></div>
+          </div>
+          <div v-if="r.ai_reason" class="ai-relevance">✨ {{ r.ai_reason }}</div>
+        </div>
+      </div>
+    </div>
+    <div v-if="!aiLoading&&aiResults.length===0&&aiSearched" style="text-align:center;padding:40px;color:var(--text-light)">😕 ไม่พบผลลัพธ์ ลองเปลี่ยนคำค้นหา</div>
+  </div>
+
+  <!-- ADMIN PANEL -->
+  <div v-if="tab==='admin'" class="admin-layout">
+    <div class="admin-section">
+      <h2>{{ editingId?'✏️ แก้ไขโครงการ':'➕ เพิ่มโครงการใหม่' }}</h2>
+      <div v-if="editingId" class="badge-info">กำลังแก้ไข: {{ form.name||'...' }}</div>
+      <div class="form-grid">
+        <div class="form-group"><label>ชื่อโครงการ (EN) *</label><input v-model="form.name" placeholder="เช่น Grand Solaire Pattaya" /></div>
+        <div class="form-group"><label>ชื่อโครงการ (TH)</label><input v-model="form.name_th" /></div>
+        <div class="form-group"><label>โซน *</label><input v-model="form.zone" list="zl" /><datalist id="zl"><option v-for="z in allZones" :key="z" :value="z" /></datalist></div>
+        <div class="form-group"><label>ที่ตั้ง</label><input v-model="form.location" /></div>
+        <div class="form-group"><label>ดีเวลลอปเปอร์</label><input v-model="form.developer" /></div>
+        <div class="form-group"><label>ประเภท</label><input v-model="form.type" /></div>
+        <div class="form-group"><label>จำนวนยูนิต</label><input v-model.number="form.total_units" type="number" /></div>
+        <div class="form-group"><label>ราคาต่ำสุด/ตร.ม.</label><input v-model.number="form.price_min" type="number" step="5000" /></div>
+        <div class="form-group"><label>ราคาสูงสุด/ตร.ม.</label><input v-model.number="form.price_max" type="number" step="5000" /></div>
+        <div class="form-group"><label>ห้องเล็กสุด (ตร.ม.)</label><input v-model.number="form.min_room" type="number" step="0.5" /></div>
+        <div class="form-group"><label>ห้องใหญ่สุด (ตร.ม.)</label><input v-model.number="form.max_room" type="number" step="0.5" /></div>
+        <div class="form-group"><label>ปีเปิดตัว</label><input v-model.number="form.year_launch" type="number" /></div>
+        <div class="form-group"><label>ปีแล้วเสร็จ</label><input v-model.number="form.year_completion" type="number" /></div>
+        <div class="form-group"><label>Rental Yield</label><input v-model="form.rental_yield" placeholder="เช่น 6–7%" /></div>
+        <div class="form-group"><label>📍 Latitude</label><input v-model.number="form.lat" type="number" step="0.0001" /><span style="font-size:11px;color:var(--text-light)">ดูพิกัดจาก maps.google.com</span></div>
+        <div class="form-group"><label>📍 Longitude</label><input v-model.number="form.lng" type="number" step="0.0001" /></div>
+        <div class="form-group" v-for="col in customColumns" :key="col.key"><label>{{ col.label }}</label><input v-model="form[col.key]" /></div>
+      </div>
+      <div class="btn-row">
+        <button class="btn-primary" @click="saveProject">{{ editingId?'💾 บันทึกการแก้ไข':'➕ เพิ่มโครงการ' }}</button>
+        <button v-if="editingId" class="btn-secondary" @click="cancelEdit">ยกเลิก</button>
+      </div>
+    </div>
+
+    <div class="admin-section">
+      <h2>🗂️ จัดการ Column เพิ่มเติม</h2>
+      <p style="font-size:13px;color:var(--text-light);margin-bottom:16px">เพิ่ม column ตามต้องการ เช่น "สถานะขาย", "ราคาเริ่มต้น (ล้าน)", "หมายเหตุ"</p>
+      <div class="col-tags">
+        <span class="col-tag locked" v-for="c in coreColumnLabels" :key="c">🔒 {{ c }}</span>
+        <span class="col-tag" v-for="col in customColumns" :key="col.key">{{ col.label }}<span class="col-remove" @click="removeColumn(col.key)">✕</span></span>
+      </div>
+      <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+        <div class="form-group" style="margin:0"><label>ชื่อ Column ใหม่</label><input v-model="newColLabel" placeholder="เช่น สถานะขาย, หมายเหตุ" style="width:260px" @keydown.enter="addColumn" /></div>
+        <button class="btn-primary" @click="addColumn">+ เพิ่ม Column</button>
+      </div>
+      <div v-if="colError" style="color:var(--danger);font-size:12px;margin-top:8px">{{ colError }}</div>
+    </div>
+
+    <div class="admin-section">
+      <h2>📋 รายการโครงการทั้งหมด ({{ condos.length }})</h2>
+      <div style="overflow-x:auto">
+        <table class="admin-table">
+          <thead><tr><th>#</th><th>ชื่อโครงการ</th><th>โซน</th><th>ดีเวลลอปเปอร์</th><th>ราคา/ตร.ม.</th><th>ยูนิต</th><th>ปีแล้วเสร็จ</th><th>พิกัด GPS</th><th>จัดการ</th></tr></thead>
+          <tbody>
+            <tr v-for="c in condos" :key="c.id">
+              <td style="color:var(--teal);font-weight:600">{{ c.id }}</td>
+              <td><strong>{{ c.name }}</strong><br><span style="font-size:11px;color:var(--text-light)">{{ c.name_th }}</span></td>
+              <td><span class="zone-badge" :style="zoneBadgeStyle(c.zone)">{{ c.zone }}</span></td>
+              <td style="font-size:12px">{{ c.developer }}</td>
+              <td style="font-size:12px;font-weight:600" :style="{color:priceColor(c.price_min)}">฿{{ c.price_min.toLocaleString() }}–{{ c.price_max.toLocaleString() }}</td>
+              <td>{{ c.total_units.toLocaleString() }}</td>
+              <td :style="{color:c.year_completion>2025?'var(--warning)':'var(--success)',fontWeight:600}">{{ c.year_completion }}</td>
+              <td style="font-size:11px;color:var(--text-light)">{{ c.lat }}, {{ c.lng }}</td>
+              <td><div style="display:flex;gap:6px"><button class="action-btn btn-edit" @click="openEdit(c)">✏️ แก้</button><button class="action-btn btn-del" @click="deleteProject(c.id)">🗑</button></div></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="admin-section">
+      <h2>💾 Export / Backup</h2>
+      <p style="font-size:13px;color:var(--text-light);margin-bottom:16px">ดาวน์โหลดข้อมูลทั้งหมด</p>
+      <div class="btn-row"><button class="btn-primary" @click="exportJSON">📥 Export JSON</button><button class="btn-secondary" @click="exportCSV">📊 Export CSV</button></div>
+    </div>
+  </div>
+
+  <!-- EDIT MODAL -->
+  <div v-if="showModal" class="modal-overlay" @click.self="cancelEdit">
+    <div class="modal-box">
+      <h3>✏️ แก้ไข: {{ form.name }}</h3>
+      <div class="form-grid">
+        <div class="form-group"><label>ชื่อ (EN)</label><input v-model="form.name" /></div>
+        <div class="form-group"><label>ชื่อ (TH)</label><input v-model="form.name_th" /></div>
+        <div class="form-group"><label>โซน</label><input v-model="form.zone" list="zl2" /><datalist id="zl2"><option v-for="z in allZones" :key="z" :value="z" /></datalist></div>
+        <div class="form-group"><label>ที่ตั้ง</label><input v-model="form.location" /></div>
+        <div class="form-group"><label>ดีเวลลอปเปอร์</label><input v-model="form.developer" /></div>
+        <div class="form-group"><label>ประเภท</label><input v-model="form.type" /></div>
+        <div class="form-group"><label>จำนวนยูนิต</label><input v-model.number="form.total_units" type="number" /></div>
+        <div class="form-group"><label>ราคาต่ำสุด</label><input v-model.number="form.price_min" type="number" step="5000" /></div>
+        <div class="form-group"><label>ราคาสูงสุด</label><input v-model.number="form.price_max" type="number" step="5000" /></div>
+        <div class="form-group"><label>ห้องเล็กสุด</label><input v-model.number="form.min_room" type="number" step="0.5" /></div>
+        <div class="form-group"><label>ห้องใหญ่สุด</label><input v-model.number="form.max_room" type="number" step="0.5" /></div>
+        <div class="form-group"><label>ปีเปิดตัว</label><input v-model.number="form.year_launch" type="number" /></div>
+        <div class="form-group"><label>ปีแล้วเสร็จ</label><input v-model.number="form.year_completion" type="number" /></div>
+        <div class="form-group"><label>Rental Yield</label><input v-model="form.rental_yield" /></div>
+        <div class="form-group"><label>Latitude</label><input v-model.number="form.lat" type="number" step="0.0001" /></div>
+        <div class="form-group"><label>Longitude</label><input v-model.number="form.lng" type="number" step="0.0001" /></div>
+        <div class="form-group" v-for="col in customColumns" :key="col.key"><label>{{ col.label }}</label><input v-model="form[col.key]" /></div>
+      </div>
+      <div class="btn-row">
+        <button class="btn-primary" @click="saveProject">💾 บันทึก</button>
+        <button class="btn-secondary" @click="cancelEdit">ยกเลิก</button>
+        <button class="btn-danger-outline" @click="deleteProject(editingId);cancelEdit()">🗑 ลบโครงการ</button>
+      </div>
+    </div>
+  </div>
+
+  <div v-if="toast" class="success-toast" :style="{opacity:toastVisible?1:0}">{{ toast }}</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/vue/3.4.21/vue.global.prod.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
